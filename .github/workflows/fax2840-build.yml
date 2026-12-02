@@ -7,14 +7,17 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/fax2840-apk-build'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -93,23 +96,32 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build debug APK
-        working-directory: Fax2840UsbPrint
-        run: gradle :app:assembleDebug --stacktrace
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)
+          test -n "$SDKMANAGER"
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Upload APK
+      - name: Build unsigned release APK
+        working-directory: Fax2840UsbPrint
+        run: gradle --no-daemon :app:assembleRelease --stacktrace
+
+      - name: Sign release and verify pinned certificate
+        shell: bash
+        env:
+          SHARESAVE_KEYSTORE_B64: ${{ secrets.SHARESAVE_KEYSTORE_B64 }}
+          SHARESAVE_KEYSTORE_PASSWORD: ${{ secrets.SHARESAVE_KEYSTORE_PASSWORD }}
+        run: |
+          bash Fax2840UsbPrint/sign-release.sh \
+            Fax2840UsbPrint/app/build/outputs/apk/release/app-release-unsigned.apk \
+            "$RUNNER_TEMP/Fax2840UsbPrint-v1.3.10-signed.apk" \
+            Fax2840UsbPrint/signing-cert-sha256.txt 35.0.0
+
+      - name: Upload verified signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: Fax2840UsbPrint-debug-apk
-          path: Fax2840UsbPrint/app/build/outputs/apk/debug/app-debug.apk
+          name: Fax2840UsbPrint-v1.3.10-stable-signed-release
+          path: ${{ runner.temp }}/Fax2840UsbPrint-v1.3.10-signed.apk
           if-no-files-found: error
-
-      - name: Publish APK
-        run: |
-          mkdir -p fax2840-build
-          cp Fax2840UsbPrint/app/build/outputs/apk/debug/app-debug.apk fax2840-build/Fax2840UsbPrint-debug.apk
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add fax2840-build/Fax2840UsbPrint-debug.apk
-          git diff --cached --quiet || git commit -m "Build FAX-2840 debug APK"
-          git push
