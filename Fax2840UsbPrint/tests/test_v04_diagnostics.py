@@ -14,7 +14,7 @@ def main():
 
     main_activity = read("MainActivity.java")
     assert "FAX-2840直接テスト印刷" in main_activity, "direct diagnostic print button is missing"
-    assert "最後の印刷診断ログ" in main_activity, "diagnostic log UI is missing"
+    assert ("最後の印刷診断ログ" in main_activity or "直近の印刷診断ログ" in main_activity), "diagnostic log UI is missing"
 
     usb = read("Fax2840Usb.java")
     assert "readPortStatus" in usb, "USB Printer Class GET_PORT_STATUS support is missing"
