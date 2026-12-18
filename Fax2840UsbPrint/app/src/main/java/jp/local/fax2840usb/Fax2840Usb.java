@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 
 public final class Fax2840Usb implements Closeable {
+    interface DiagnosticSink { void onEvent(String message); }
     public static final int BROTHER_VENDOR_ID = 0x04F9;
     private static final int USB_CLASS_PRINTER = 7;
     private static final int CHUNK = 16 * 1024;
@@ -24,6 +25,7 @@ public final class Fax2840Usb implements Closeable {
     private final UsbInterface printerInterface;
     private final UsbEndpoint bulkOut;
     private long bytesWritten;
+    private DiagnosticSink diagnosticSink;
 
     private Fax2840Usb(UsbDevice device, UsbDeviceConnection connection, UsbInterface printerInterface, UsbEndpoint bulkOut) {
         this.device = device;
@@ -114,6 +116,15 @@ public final class Fax2840Usb implements Closeable {
         return !id.isEmpty() && (id.contains("MDL:FAX-2840") || id.contains("MDL:FAX 2840"));
     }
 
+    void setDiagnosticSink(DiagnosticSink diagnosticSink) {
+        this.diagnosticSink = diagnosticSink;
+    }
+
+    private void event(String message) {
+        DiagnosticSink sink = diagnosticSink;
+        if (sink != null) sink.onEvent(message);
+    }
+
     public synchronized void write(byte[] data) throws IOException {
         int offset = 0;
         int timeoutRetries = 0;
@@ -124,11 +135,20 @@ public final class Fax2840Usb implements Closeable {
 
             if (sent <= 0) {
                 timeoutRetries++;
+                int portStatus = readPortStatus();
+                event("USB retry=" + timeoutRetries
+                        + "/" + MAX_TIMEOUT_RETRIES
+                        + " offset=" + offset
+                        + " requested=" + len
+                        + " sent=" + sent
+                        + " totalBytes=" + bytesWritten
+                        + " port=" + describePortStatus(portStatus));
                 if (timeoutRetries > MAX_TIMEOUT_RETRIES) {
                     throw new IOException(
                             "USB bulk transfer timed out after "
                                     + MAX_TIMEOUT_RETRIES
-                                    + " retries at byte " + offset);
+                                    + " retries at byte " + offset
+                                    + " port=" + describePortStatus(portStatus));
                 }
                 // FAX-2840 has limited onboard memory. During long raster jobs
                 // the printer can temporarily stop accepting bulk data while

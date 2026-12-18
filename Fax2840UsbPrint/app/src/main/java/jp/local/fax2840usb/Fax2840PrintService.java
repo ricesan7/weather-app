@@ -145,6 +145,7 @@ public final class Fax2840PrintService extends PrintService {
             diag.add("spool seekable PDF ready");
 
             try (Fax2840Usb usb = Fax2840Usb.open(this, device)) {
+                usb.setDiagnosticSink(diag::add);
                 diag.add("USB opened");
                 diag.add("port(before)=" + Fax2840Usb.describePortStatus(usb.readPortStatus()));
                 long before = usb.getBytesWritten();

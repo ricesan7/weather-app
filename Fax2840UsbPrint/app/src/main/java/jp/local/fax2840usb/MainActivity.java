@@ -3,6 +3,8 @@ package jp.local.fax2840usb;
 import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -113,7 +115,7 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Brother FAX-2840  •  USB印刷  •  v1.3.9");
+        subtitle.setText("Brother FAX-2840  •  USB印刷  •  v1.3.11");
         AppUi.styleBody(subtitle);
         subtitle.setPadding(0, dp(2), 0, dp(4));
         root.addView(subtitle, new LinearLayout.LayoutParams(
@@ -368,7 +370,7 @@ public final class MainActivity extends Activity {
         advancedCard.addView(printSettings, buttonParams(8));
 
         TextView logTitle = new TextView(this);
-        logTitle.setText("最後の印刷診断ログ");
+        logTitle.setText("直近の印刷診断ログ（最大8件）");
         logTitle.setTextColor(AppUi.COLOR_TEXT);
         logTitle.setTextSize(15f);
         logTitle.setPadding(0, dp(16), 0, dp(6));
@@ -393,6 +395,20 @@ public final class MainActivity extends Activity {
         AppUi.styleSecondaryButton(refreshLog);
         refreshLog.setOnClickListener(v -> refreshDiagnosticLog());
         advancedCard.addView(refreshLog, buttonParams(8));
+
+        Button copyLog = new Button(this);
+        copyLog.setText("診断ログをコピー");
+        AppUi.styleSecondaryButton(copyLog);
+        copyLog.setOnClickListener(v -> {
+            String text = PrintDiagnostics.history(this);
+            ClipboardManager clipboard =
+                    (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText("FAX-2840 診断ログ", text));
+                status.setText("診断ログをコピーしました。ChatGPTに貼り付けてください。");
+            }
+        });
+        advancedCard.addView(copyLog, buttonParams(8));
 
         AppUi.addCard(advancedContainer, advancedCard);
 
@@ -515,6 +531,7 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             PrintDiagnostics diag = new PrintDiagnostics(this, "DIRECT TEST");
             try (Fax2840Usb usb = Fax2840Usb.open(this, device)) {
+                usb.setDiagnosticSink(diag::add);
                 diag.add(String.format(Locale.US, "USB %04X:%04X", device.getVendorId(), device.getProductId()));
                 diag.add("port(before)=" + Fax2840Usb.describePortStatus(usb.readPortStatus()));
                 diag.add("IEEE1284=" + usb.readIeee1284DeviceId());
@@ -532,7 +549,7 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshDiagnosticLog() {
-        if (diagnosticLog != null) diagnosticLog.setText(PrintDiagnostics.last(this));
+        if (diagnosticLog != null) diagnosticLog.setText(PrintDiagnostics.history(this));
     }
 
     private void registerPermissionReceiver() {
